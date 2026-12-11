@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhận diện khuôn mặt</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --pri:#3b82f6; --err:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  #status { font-size:13px; color:var(--mut); }
+  main { display:grid; grid-template-columns:minmax(0,2fr) minmax(280px,1fr); gap:16px; padding:16px; max-width:1200px; margin:0 auto; }
+  @media (max-width:820px){ main{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  .stage { position:relative; width:100%; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:4/3; }
+  .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .stage canvas { cursor:pointer; }
+  .placeholder { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--mut); text-align:center; padding:20px; }
+  .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  button, input { font:inherit; border-radius:8px; border:1px solid var(--line); background:#0b1220; color:var(--txt); padding:9px 12px; }
+  input { flex:1; min-width:120px; }
+  button { cursor:pointer; background:var(--pri); border-color:var(--pri); color:#fff; }
+  button.sec { background:transparent; border-color:var(--line); color:var(--txt); }
+  button.danger { background:transparent; border-color:var(--err); color:var(--err); padding:4px 8px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .hint { font-size:12.5px; color:var(--mut); margin-top:8px; line-height:1.5; }
+  #msg { min-height:18px; font-size:13px; margin-top:8px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+  li:last-child { border-bottom:0; }
+  .badge { font-size:11px; color:var(--mut); }
+  .inline { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mut); margin-top:10px; }
+  input[type=range] { padding:0; flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>👤 Nhận diện khuôn mặt</h1>
+  <span id="status">Đang tải mô hình AI…</span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Camera</h2>
+    <div class="stage">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+      <div class="placeholder" id="placeholder">Bấm “Bật camera” để bắt đầu</div>
+    </div>
+    <div class="row">
+      <button id="btnCam" disabled>Bật camera</button>
+      <button id="btnStop" class="sec" disabled>Tắt camera</button>
+    </div>
+    <div class="inline">
+      <label for="thr">Độ nghiêm ngặt:</label>
+      <input type="range" id="thr" min="0.3" max="0.7" step="0.01" value="0.5">
+      <span id="thrVal">0.50</span>
+    </div>
+    <div class="hint">Số nhỏ = nghiêm ngặt hơn (ít nhận nhầm), số lớn = dễ nhận hơn. Mặc định 0.50 hoạt động tốt với đa số trường hợp.</div>
+  </section>
+
+  <aside style="display:flex;flex-direction:column;gap:16px;">
+    <section class="card">
+      <h2>Đăng ký khuôn mặt</h2>
+      <div class="row" style="margin-top:0">
+        <input id="nameInput" placeholder="Nhập tên người" maxlength="60">
+        <button id="btnSave" disabled>Lưu khuôn mặt</button>
+      </div>
+      <div id="msg"></div>
+      <div class="hint">
+        • Nếu có 1 khuôn mặt trong khung hình, hệ thống tự chọn khuôn mặt đó.<br>
+        • Nếu có nhiều khuôn mặt, <b>bấm vào khuôn mặt</b> muốn lưu (khung sẽ chuyển sang màu vàng).<br>
+        • Lưu thêm 3–5 ảnh ở các góc/ánh sáng khác nhau để nhận diện chính xác hơn.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Người đã lưu (<span id="count">0</span>)</h2>
+      <ul id="list"></ul>
+      <div class="row">
+        <button class="sec" id="btnExport">Xuất file</button>
+        <button class="sec" id="btnImport">Nhập file</button>
+        <button class="danger" id="btnClear">Xóa tất cả</button>
+        <input type="file" id="fileInput" accept="application/json" hidden>
+      </div>
+      <div class="hint">Dữ liệu chỉ lưu trong trình duyệt này (localStorage), không gửi lên máy chủ nào. Ảnh gốc không được lưu, chỉ lưu vector đặc trưng 128 số.</div>
+    </section>
+  </aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+<script>
+(() => {
+  const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+  const STORE_KEY = 'face_db_v1';
+
+  const $ = id => document.getElementById(id);
+  const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
+  const statusEl = $('status'), msgEl = $('msg');
+  const btnCam = $('btnCam'), btnStop = $('btnStop'), btnSave = $('btnSave');
+  const nameInput = $('nameInput'), thr = $('thr'), thrVal = $('thrVal');
+
+  let stream = null, running = false, modelsReady = false;
+  let detections = [];          // kết quả khung hình gần nhất
+  let selected = -1;            // chỉ số khuôn mặt được chọn để lưu
+  let matcher = null;
+  let db = loadDB();            // { "Tên": [[128 số], ...] }
+
+  /* ---------- Lưu trữ ---------- */
+  function loadDB() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; }
+    catch { return {}; }
+  }
+  function saveDB() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+    catch (e) { say('Không thể lưu dữ liệu (bộ nhớ trình duyệt đầy hoặc bị chặn).', 'err'); }
+    rebuildMatcher(); renderList();
+  }
+  function rebuildMatcher() {
+    const labeled = Object.entries(db)
+      .filter(([, arr]) => arr.length)
+      .map(([name, arr]) => new faceapi.LabeledFaceDescriptors(name, arr.map(a => new Float32Array(a))));
+    matcher = labeled.length ? new faceapi.FaceMatcher(labeled, parseFloat(thr.value)) : null;
+  }
+
+  /* ---------- UI ---------- */
+  function say(text, type) {
+    msgEl.textContent = text;
+    msgEl.style.color = type === 'err' ? 'var(--err)' : type === 'warn' ? 'var(--warn)' : 'var(--ok)';
+  }
+  function renderList() {
+    const ul = $('list'); ul.innerHTML = '';
+    const names = Object.keys(db);
+    $('count').textContent = names.length;
+    if (!names.length) { ul.innerHTML = '<li><span class="badge">Chưa có ai được lưu</span></li>'; return; }
+    names.forEach(n => {
+      const li = document.createElement('li');
+      const left = document.createElement('div');
+      const strong = document.createElement('strong'); strong.textContent = n;
+      const b = document.createElement('div'); b.className = 'badge'; b.textContent = db[n].length + ' mẫu';
+      left.append(strong, b);
+      const del = document.createElement('button'); del.className = 'danger'; del.textContent = 'Xóa';
+      del.onclick = () => { if (confirm('Xóa "' + n + '"?')) { delete db[n]; saveDB(); } };
+      li.append(left, del); ul.appendChild(li);
+    });
+  }
+  thr.addEventListener('input', () => { thrVal.textContent = (+thr.value).toFixed(2); rebuildMatcher(); });
+
+  /* ---------- Tải mô hình ---------- */
+  async function loadModels() {
+    try {
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]);
+      modelsReady = true;
+      statusEl.textContent = 'Sẵn sàng';
+      btnCam.disabled = false;
+      rebuildMatcher();
+    } catch (e) {
+      statusEl.textContent = 'Lỗi tải mô hình – kiểm tra kết nối mạng';
+      console.error(e);
+    }
+  }
+
+  /* ---------- Camera ---------- */
+  btnCam.onclick = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) { say('Trình duyệt không hỗ trợ camera (cần HTTPS).', 'err'); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+      video.srcObject = stream;
+      await video.play();
+      $('placeholder').style.display = 'none';
+      btnCam.disabled = true; btnStop.disabled = false; btnSave.disabled = false;
+      running = true; loop();
+    } catch (e) {
+      say('Không truy cập được camera: ' + e.message, 'err');
+    }
+  };
+  btnStop.onclick = stopCam;
+  function stopCam() {
+    running = false;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; video.srcObject = null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    detections = []; selected = -1;
+    $('placeholder').style.display = 'flex';
+    btnCam.disabled = !modelsReady; btnStop.disabled = true; btnSave.disabled = true;
+  }
+
+  /* ---------- Vòng lặp nhận diện ---------- */
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 });
+  async function loop() {
+    if (!running) return;
+    try {
+      if (video.readyState >= 2) {
+        if (canvas.width !== video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; }
+        const res = await faceapi.detectAllFaces(video, opts).withFaceLandmarks().withFaceDescriptors();
+        detections = res.map(r => {
+          let label = 'Không rõ', dist = null, known = false;
+          if (matcher) {
+            const m = matcher.findBestMatch(r.descriptor);
+            if (m.label !== 'unknown') { label = m.label; known = true; }
+            dist = m.distance;
+          }
+          return { box: r.detection.box, descriptor: r.descriptor, label, dist, known };
+        });
+        if (selected >= detections.length) selected = -1;
+        draw();
+      }
+    } catch (e) { console.error(e); }
+    setTimeout(loop, 60);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const lw = Math.max(2, canvas.width / 320), fs = Math.max(14, canvas.width / 36);
+    ctx.font = `600 ${fs}px system-ui,sans-serif`; ctx.textBaseline = 'top';
+    detections.forEach((d, i) => {
+      const { x, y, width, height } = d.box;
+      const color = i === selected ? '#f59e0b' : d.known ? '#22c55e' : '#ef4444';
+      ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.strokeRect(x, y, width, height);
+      const text = d.known ? `${d.label} (${Math.round((1 - d.dist) * 100)}%)` : (i === selected ? 'Đã chọn' : 'Không rõ');
+      const tw = ctx.measureText(text).width + 10, th = fs + 8;
+      const ty = y - th >= 0 ? y - th : y + height;
+      ctx.fillStyle = color; ctx.fillRect(x, ty, tw, th);
+      ctx.fillStyle = '#000'; ctx.fillText(text, x + 5, ty + 4);
+    });
+  }
+
+  /* Bấm vào khuôn mặt để chọn */
+  canvas.addEventListener('click', e => {
+    if (!detections.length) return;
+    const r = canvas.getBoundingClientRect();
+    // video dùng object-fit: contain nên cần tính vùng hiển thị thực
+    const scale = Math.min(r.width / canvas.width, r.height / canvas.height);
+    const offX = (r.width - canvas.width * scale) / 2, offY = (r.height - canvas.height * scale) / 2;
+    const x = (e.clientX - r.left - offX) / scale, y = (e.clientY - r.top - offY) / scale;
+    const idx = detections.findIndex(d => x >= d.box.x && x <= d.box.x + d.box.width && y >= d.box.y && y <= d.box.y + d.box.height);
+    selected = idx === selected ? -1 : idx;
+    if (selected >= 0) say('Đã chọn khuôn mặt. Nhập tên rồi bấm “Lưu khuôn mặt”.', 'warn');
+    draw();
+  });
+
+  /* ---------- Lưu khuôn mặt ---------- */
+  btnSave.onclick = () => {
+    const name = nameInput.value.trim();
+    if (!name) { say('Hãy nhập tên người.', 'err'); nameInput.focus(); return; }
+    if (!detections.length) { say('Không thấy khuôn mặt nào trong khung hình.', 'err'); return; }
+    let idx = selected;
+    if (idx < 0) {
+      if (detections.length === 1) idx = 0;
+      else { say('Có nhiều khuôn mặt – hãy bấm vào khuôn mặt cần lưu.', 'warn'); return; }
+    }
+    const key = Object.keys(db).find(k => k.toLowerCase() === name.toLowerCase()) || name;
+    (db[key] = db[key] || []).push(Array.from(detections[idx].descriptor));
+    selected = -1;
+    saveDB();
+    say(`Đã lưu mẫu #${db[key].length} cho "${key}".`);
+  };
+  nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') btnSave.click(); });
+
+  /* ---------- Xuất / nhập / xóa ---------- */
+  $('btnExport').onclick = () => {
+    const blob = new Blob([JSON.stringify(db)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = 'faces-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $('btnImport').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      let n = 0;
+      for (const [name, arr] of Object.entries(data)) {
+        if (!Array.isArray(arr)) continue;
+        const ok = arr.filter(a => Array.isArray(a) && a.length === 128);
+        if (ok.length) { (db[name] = db[name] || []).push(...ok); n++; }
+      }
+      saveDB(); say(`Đã nhập ${n} người.`);
+    } catch { say('File không hợp lệ.', 'err'); }
+    e.target.value = '';
+  };
+  $('btnClear').onclick = () => {
+    if (Object.keys(db).length && confirm('Xóa toàn bộ dữ liệu khuôn mặt đã lưu?')) { db = {}; saveDB(); say('Đã xóa tất cả.'); }
+  };
+
+  renderList();
+  loadModels();
+})();
+</script>
+</body>
+</html>
